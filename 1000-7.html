@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>lycoris_1000_7</title>
+<script src="https://telegram.org"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at 50% 48%, #260305 0%, #0d0102 45%, #000000 85%);
+    height: 100vh;
+    width: 100vw;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<script>
+// Инициализация Telegram Mini App на весь экран с чёрной шапкой
+if (window.Telegram && window.Telegram.WebApp) {
+  const tg = window.Telegram.WebApp;
+  tg.ready();
+  tg.expand();
+  if (tg.setHeaderColor) tg.setHeaderColor('#000000');
+  if (tg.setBackgroundColor) tg.setBackgroundColor('#000000');
+}
+
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+
+const WORD = "1000-7*";
+let W, H, dpr;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Генерируем структуру одного крупного пышного соцветия из 7 бутонов
+const florets = [];
+const count = 7;
+for (let i = 0; i < count; i++) {
+  const isCenter = i === 0;
+  const baseAngle = isCenter ? -Math.PI / 2 : ((i - 1) / (count - 1)) * Math.PI * 2 + 0.4;
+  const dist = isCenter ? 6 : 24 + (i % 2) * 10;
+  const fx = Math.cos(baseAngle) * dist;
+  const fy = Math.sin(baseAngle) * dist * 0.65 - 8;
+
+  const petals = [];
+  for (let p = 0; p < 6; p++) {
+    const pAngle = baseAngle + (p - 2.5) * 0.62 + (Math.sin(i * 3 + p) * 0.16);
+    petals.push({
+      angle: pAngle,
+      len: 64 + ((p * 9 + i * 13) % 24),
+      curl: (p % 2 === 0 ? 1 : -1) * (18 + (p % 3) * 8),
+      width: 9.5 + (p % 3) * 2.2,
+      shade: 0.72 + ((p + i) % 4) * 0.08,
+      phase: i + p * 0.7
+    });
+  }
+
+  const stamens = [];
+  for (let s = 0; s < 5; s++) {
+    const sAngle = baseAngle + (s - 2) * 0.48 - 0.35;
+    stamens.push({
+      angle: sAngle,
+      len: 120 + ((s * 17 + i * 11) % 48),
+      arch: 48 + ((s * 11) % 32),
+      phaseOffset: s * 0.85 + i * 1.15
+    });
+  }
+
+  florets.push({ fx, fy, petals, stamens });
+}
+
+// Вспомогательная функция отрисовки текста вдоль кривой Безье
+function drawCharsAlongQuad(x0, y0, cx, cy, x1, y1, stepPx, fontSize, color, glowColor, blur, offsetIdx) {
+  const approxLen = Math.hypot(cx - x0, cy - y0) + Math.hypot(x1 - cx, y1 - cy);
+  const steps = Math.max(2, Math.floor(approxLen / stepPx));
+
+  ctx.font = `bold ${fontSize}px "SF Mono", Menlo, Consolas, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = blur;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const inv = 1 - t;
+    const px = inv * inv * x0 + 2 * inv * t * cx + t * t * x1;
+    const py = inv * inv * y0 + 2 * inv * t * cy + t * t * y1;
+    const ch = WORD[(i + offsetIdx) % WORD.length];
+    ctx.fillText(ch, px, py);
+  }
+}
+
+function drawStem(headX, headY, swayX, scale) {
+  const bottomX = headX + 45 * scale;
+  const bottomY = H + 20;
+  const ctrlX = (headX + bottomX) * 0.5 + swayX * 0.35;
+  const ctrlY = (headY + bottomY) * 0.5;
+
+  const fontSize = Math.max(8, Math.round(9.5 * scale));
+  const step = Math.max(5.5, 7 * scale);
+
+  // Основная линия стебля из цифр
+  drawCharsAlongQuad(
+    headX - 1.5 * scale, headY + 10 * scale,
+    ctrlX - 1.5 * scale, ctrlY,
+    bottomX - 1.5 * scale, bottomY,
+    step, fontSize,
+    'rgb(135, 22, 28)', 'rgba(220, 20, 35, 0.5)', 4, 0
+  );
+
+  drawCharsAlongQuad(
+    headX + 2.2 * scale, headY + 10 * scale,
+    ctrlX + 2.2 * scale, ctrlY,
+    bottomX + 2.2 * scale, bottomY,
+    step, fontSize,
+    'rgb(195, 38, 42)', 'rgba(255, 30, 45, 0.6)', 6, 3
+  );
+}
+
+function drawPetal(ox, oy, petal, scale, timeSway, idxOffset) {
+  const len = petal.len * scale;
+  const w = petal.width * scale;
+  const dirX = Math.cos(petal.angle);
+  const dirY = Math.sin(petal.angle);
+  const perpX = -dirY;
+  const perpY = dirX;
+
+  const curlShift = (petal.curl + timeSway * 5) * scale;
+  const tipX = ox + dirX * len + perpX * curlShift;
+  const tipY = oy + dirY * len + perpY * curlShift + 18 * scale;
+
+  const cp1X = ox + dirX * (len * 0.45) + perpX * (w * 1.45);
+  const cp1Y = oy + dirY * (len * 0.45) + perpY * (w * 1.45) - 12 * scale;
+
+  const cp2X = ox + dirX * (len * 0.45) - perpX * (w * 1.15);
+  const cp2Y = oy + dirY * (len * 0.45) - perpY * (w * 1.15) - 8 * scale;
+
+  const midCpX = (cp1X + cp2X) * 0.5;
+  const midCpY = (cp1Y + cp2Y) * 0.5;
+
+  const fontSize = Math.max(7.5, Math.round(9 * scale));
+  const step = Math.max(5.2, 6.6 * scale);
+
+  const r = Math.min(255, Math.round(215 * petal.shade));
+  const g = Math.round(18 * petal.shade);
+  const b = Math.round(24 * petal.shade);
+
+  // Внешние края лепестка
+  drawCharsAlongQuad(
+    ox, oy, cp1X, cp1Y, tipX, tipY,
+    step, fontSize,
+    `rgb(${Math.round(r * 0.72)}, 8, 12)`, 'rgba(200, 10, 20, 0.45)', 4, idxOffset
+  );
+  drawCharsAlongQuad(
+    ox, oy, cp2X, cp2Y, tipX, tipY,
+    step, fontSize,
+    `rgb(${Math.round(r * 0.78)}, 10, 15)`, 'rgba(200, 10, 20, 0.45)', 4, idxOffset + 2
+  );
+
+  // Центральная яркая прожилка лепестка
+  drawCharsAlongQuad(
+    ox, oy, midCpX, midCpY, tipX, tipY,
+    step * 0.95, fontSize,
+    `rgb(${r}, ${g + 16}, ${b + 18})`, 'rgba(255, 25, 45, 0.85)', 8, idxOffset + 4
+  );
+}
+
+function drawStamen(ox, oy, stamen, scale, t, idxOffset) {
+  const sway = Math.sin(t * 2.1 + stamen.phaseOffset) * 7.5 * scale;
+  const len = stamen.len * scale;
+  const arch = stamen.arch * scale;
+
+  const spreadX = Math.cos(stamen.angle) * len + sway;
+  const spreadY = Math.sin(stamen.angle) * len * 0.55 - arch * 0.65;
+
+  const cp1X = ox + spreadX * 0.42;
+  const cp1Y = oy + 20 * scale;
+  const cp2X = ox + spreadX * 0.85;
+  const cp2Y = oy + spreadY * 0.55;
+  const tipX = ox + spreadX;
+  const tipY = oy + spreadY - 15 * scale;
+
+  const fontSize = Math.max(7, Math.round(8.2 * scale));
+  const step = Math.max(5.5, 6.8 * scale);
+  const approxLen = len * 1.15;
+  const steps = Math.max(4, Math.floor(approxLen / step));
+
+  ctx.save();
+  ctx.font = `bold ${fontSize}px "SF Mono", Menlo, Consolas, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let i = 1; i <= steps; i++) {
+    const u = i / steps;
+    const inv = 1 - u;
+    const px = inv * inv * inv * ox
+             + 3 * inv * inv * u * cp1X
+             + 3 * inv * u * u * cp2X
+             + u * u * u * tipX;
+    const py = inv * inv * inv * oy
+             + 3 * inv * inv * u * cp1Y
+             + 3 * inv * u * u * cp2Y
+             + u * u * u * tipY;
+
+    const isTip = i === steps;
+    if (isTip) {
+      // Золотисто-оранжевый пыльник-звёздочка на конце тычинки
+      ctx.fillStyle = 'rgb(255, 190, 55)';
+      ctx.shadowColor = 'rgba(255, 150, 30, 0.95)';
+      ctx.shadowBlur = 9;
+      ctx.fillText('*', px, py);
+    } else {
+      ctx.fillStyle = 'rgba(235, 32, 38, 0.9)';
+      ctx.shadowColor = 'rgba(255, 15, 30, 0.65)';
+      ctx.shadowBlur = 5;
+      const ch = WORD[(i + idxOffset) % WORD.length];
+      ctx.fillText(ch, px, py);
+    }
+  }
+  ctx.restore();
+}
+
+function render(now) {
+  const t = now * 0.001;
+  ctx.clearRect(0, 0, W, H);
+
+  const baseScale = Math.min(W / 440, H / 640);
+  const scale = Math.max(0.75, Math.min(1.5, baseScale));
+
+  const swayX = Math.sin(t * 1.2) * 11 * scale;
+  const swayY = Math.cos(t * 0.95) * 4 * scale;
+
+  const headX = W * 0.5 + swayX;
+  const headY = H * 0.45 + swayY;
+
+  // 1. Стебель из цифр
+  drawStem(headX, headY, swayX, scale);
+
+  // 2. Длинные дугообразные тычинки с золотистыми кончиками
+  florets.forEach((fl, i) => {
+    const fx = headX + fl.fx * scale;
+    const fy = headY + fl.fy * scale;
+    fl.stamens.forEach((st, sIdx) => {
+      drawStamen(fx, fy, st, scale, t + i * 0.4, i * 3 + sIdx);
+    });
+  });
+
+  // 3. Пышные закрученные лепестки из цифр поверх тычинок
+  florets.forEach((fl, i) => {
+    const fx = headX + fl.fx * scale;
+    const fy = headY + fl.fy * scale;
+    fl.petals.forEach((pt, pIdx) => {
+      const petalSway = Math.sin(t * 1.65 + pt.phase);
+      drawPetal(fx, fy, pt, scale, petalSway, i * 5 + pIdx);
+    });
+  });
+
+  requestAnimationFrame(render);
+}
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
